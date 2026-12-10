@@ -1016,7 +1016,11 @@ function renderElement(
     return `<${tagName}${attrs}${dynBake} data-iris-id="${markerId}">${inner}${closingTag}`
   }
 
+  // 要素と式が並ぶ子は反応的な本文の単位にできないため、要素を描く経路へ回し、
+  // 式ごとに初期HTMLへ焼き込めるかを判定する。
+  const hasElementChild = children.some((c) => c.isJSXElement())
   const hasDirectExpr = children.some((c) => {
+    if (hasElementChild) return false
     if (!c.isJSXExpressionContainer() || c.get('expression').isJSXEmptyExpression()) return false
     const expression = c.get('expression') as NodePath<t.Expression>
     return (
@@ -1089,7 +1093,18 @@ function renderElement(
           opts.localEffectHooks.push(effectHook)
           continue
         }
-        throw new Error('compile: unsupported JSX child (scope limit)')
+        // 要素と並ぶ式は、状態を読まなければ値が変わらないため、ルートでは初期HTMLへ
+        // 焼き込む。構造unitのテンプレートは式を評価しないため、従来どおり拒否する。
+        const mixing = Object.assign(
+          new Error(
+            'compile: mixing elements into a reactive text unit is not supported yet; wrap the text that reads state in its own element (scope limit)',
+          ),
+          { loc: child.node.loc },
+        )
+        if (insideUnit) throw mixing
+        const value = analyzeExpr(ctx, expression as NodePath<t.Expression>, instanceId)
+        if (value.deps.size > 0) throw mixing
+        inner += `\${__esc__(${value.sourceRendered})}`
       } else throw unsupportedJsxChild(child)
     }
     if (handlerAttrs.length === 0 && !actionAttr && dynAttrs.length === 0) {
@@ -1131,10 +1146,7 @@ function renderElement(
         continue
       }
       runPaths.push(child)
-    } else
-      throw new Error(
-        'compile: mixing elements into a reactive text unit is not supported yet (scope limit)',
-      )
+    } else throw unsupportedJsxChild(child)
   }
 
   const { markerId, sourceInner } = buildTextMarker(ctx, runPaths, instanceId)

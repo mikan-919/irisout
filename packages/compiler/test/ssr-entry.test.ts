@@ -63,6 +63,18 @@ describe('Irisout SSR入口', () => {
     expect(button.textContent).toBe('1/3')
   })
 
+  it('要素と並ぶ入力の式を要求ごとのHTMLへ焼き込む', async () => {
+    const compiled = compileSSR(`
+      export function Page({ title }) {
+        render(<h1>{title} <small>beta</small></h1>);
+      }
+    `)
+    const server = await loadGenerated(compiled.ssrCode!)
+    const render = server.render as (input: unknown) => { html: string }
+    expect(render({ title: 'A & <B>' }).html).toBe('<h1>A &amp; &lt;B> <small>beta</small></h1>')
+    expect(render({ title: 'C' }).html).toBe('<h1>C <small>beta</small></h1>')
+  })
+
   it('要求ごとの入力からHTMLとhydrate stateを分けて生成する', async () => {
     const result = compileSSR(`
       export function Page({ title, count }) {

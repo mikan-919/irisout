@@ -71,6 +71,48 @@ describe('M5: list rendering (keyed reuse factory)', () => {
     },
   )
 
+  it.each(['mount', 'hydrate'] as const)(
+    '要素と並ぶ状態を読まない式をルートの初期HTMLへ焼き込み、%s後も保持する',
+    async (mode) => {
+      const { code, initialHtml } = compile(`
+        export function App() {
+          const prefix = '#<';
+          const count = signal(0);
+          render(<button onClick={() => count(count() + 1)}>{prefix} <b>{count()}</b> {'x'.repeat(2)}</button>);
+        }
+      `)
+      expect(initialHtml).toMatch(/^<button[^>]*>#&lt; <b[^>]*>0<\/b> xx<\/button>$/)
+      const module = await loadGenerated(code)
+      const instance = (
+        module.createComponent as () => {
+          mount(container: Element): void
+          hydrate(container: Element): void
+        }
+      )()
+      const container = createContainer()
+      if (mode === 'hydrate') container.innerHTML = initialHtml
+      instance[mode](container)
+      const button = container.querySelector('button')!
+      dispatchClick(container, button)
+      expect(button.textContent).toBe('#< 1 xx')
+    },
+  )
+
+  it.each([
+    ['状態を読む式', `const n = signal(0);\n  render(<p>count: {n()} <b>!</b></p>)`, '4:20'],
+    [
+      '一覧の項目内の式',
+      `const items = signal([{ id: 1 }]);\n  const sep = '-';\n  render(<ul>{items().map((item) => <li key={item.id}>{sep}<b>{item.id}</b></li>)}</ul>)`,
+      '5:55',
+    ],
+  ])('要素と並ぶ%sは位置付きで拒否する', (_name, body, position) => {
+    const source = `\nexport function App() {\n  ${body}\n}\n`
+    expect(() => compile(source)).toThrow(
+      /mixing elements into a reactive text unit is not supported yet; wrap the text that reads state in its own element \(scope limit\)/,
+    )
+    expect(() => compile(source)).toThrow(`[<source>:${position}]`)
+  })
+
   it('stamps items via <template>+cloneNode with no wrapper element, as direct children of <ul>', async () => {
     const { code } = compile(LIST_SOURCE)
     expect(code).toContain('.__irisout_root__ ??=')
