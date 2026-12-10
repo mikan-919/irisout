@@ -73,6 +73,11 @@ props object、汎用component runtimeを出力してはならない(SHALL NOT)�
 - **THEN** 生成moduleは`./components/card.css`と`./components/icon.svg?url`をimportする
 - **AND** 入口moduleが書いた相対資源の指定子は変更しない
 
+#### Scenario: 相対pathとimport.meta.urlのnew URL()を拒否する
+- **WHEN** module graphの部品が`new URL('./worker.js', import.meta.url)`を書く
+- **THEN** 生成moduleの`import.meta.url`は元ファイルの位置を指さないため、compileProjectは`new URL()`の元の位置と`?url`・`?worker`のimportを示す`compile:`エラーを返す
+- **AND** 絶対pathの`new URL('/api', import.meta.url)`と`import.meta.env`は受理する
+
 #### Scenario: module共有signalを受理する
 - **WHEN** module graphに単純な`const count = signal(initial)`が含まれ、componentがcountを読む
 - **THEN** compileProjectはそのsignalをmodule共有cellとして一度だけ生成し、component instanceごとの更新購読を出力する

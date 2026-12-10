@@ -329,6 +329,31 @@ function parseModuleUnchecked(filePath: string, source: string): ModuleRecord {
         )
       }
     },
+    // 生成moduleのimport.meta.urlは元ファイルではなく仮想moduleの位置を指す。相対pathの
+    // new URL()は開発時も構築時も別の場所を読むため、黙って誤ったURLを作らず、元ファイルから
+    // 解決される`?url`・`?worker`のimportへ誘導する。
+    NewExpression(path: NodePath<t.NewExpression>) {
+      const [specifier, base] = path.node.arguments
+      const value = specifier ? staticSpecifier(specifier) : null
+      if (
+        path.node.callee.type === 'Identifier' &&
+        path.node.callee.name === 'URL' &&
+        value !== null &&
+        isRelativeSpecifier(value) &&
+        base?.type === 'MemberExpression' &&
+        base.object.type === 'MetaProperty' &&
+        base.object.meta.name === 'import' &&
+        base.property.type === 'Identifier' &&
+        base.property.name === 'url'
+      ) {
+        throw Object.assign(
+          compileError(
+            `new URL() with a relative path and import.meta.url is not supported in "${filePath}"; import the file with ?url or ?worker instead`,
+          ),
+          { loc: path.node.loc },
+        )
+      }
+    },
   })
 
   return {

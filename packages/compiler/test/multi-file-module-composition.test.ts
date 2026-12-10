@@ -422,6 +422,21 @@ describe('compileProject: module boundary errors', () => {
     expect(() => compileProject(entry, { target: 'ssr' })).toThrow(message)
   })
 
+  it('相対pathとimport.meta.urlのnew URL()を拒否し、?urlのimportへ誘導する', () => {
+    // 生成moduleのimport.meta.urlは仮想moduleを指すため、元ファイルの隣を読めない。
+    const relative = writeProject({
+      'main.jsx': `export function App() {\n  render(<p />)\n  onMount(() => { new Worker(new URL('./worker.js', import.meta.url)) })\n}`,
+    })
+    expect(() => compileProject(relative)).toThrow(
+      /new URL\(\) with a relative path and import\.meta\.url is not supported.*\?url or \?worker.*scope limit.*main\.jsx:3:30\]/,
+    )
+
+    const absolute = writeProject({
+      'main.jsx': `export function App() { render(<p />); onMount(() => { console.log(new URL('/api', import.meta.url).href, import.meta.env.MODE) }) }`,
+    })
+    expect(compileProject(absolute).code).toContain("new URL('/api', import.meta.url)")
+  })
+
   it('omits an unused external binding from the generated module', () => {
     const entry = writeProject({
       'main.jsx': `import { unused } from 'unused-package'; export function App() { render(<span>ready</span>) }`,
