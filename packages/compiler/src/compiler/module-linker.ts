@@ -536,7 +536,9 @@ function loadModule(
 function hasRenderCall(fn: t.FunctionDeclaration): boolean {
   return fn.body.body.some(
     (statement) =>
-      (statement.type === 'ReturnStatement' && statement.argument?.type === 'JSXElement') ||
+      (statement.type === 'ReturnStatement' &&
+        (statement.argument?.type === 'JSXElement' ||
+          statement.argument?.type === 'JSXFragment')) ||
       (statement.type === 'ExpressionStatement' &&
         statement.expression.type === 'CallExpression' &&
         statement.expression.callee.type === 'Identifier' &&

@@ -286,6 +286,10 @@ export interface CompilerState {
   // 切り出さずASTコード生成へ切り替える。
   transformedNodes: Set<t.Node>
 
+  // 描画木として処理したJSX要素。描画木の外に残ったJSXは式としてそのまま
+  // 生成コードへ渡るため、compileComponentの最後に位置付きで拒否する。
+  renderedJsx: Set<t.Node>
+
   // key: `${instanceId}:${declaratorStart}:${bindingName}` -> declId。同じ
   // コンポーネントを複数箇所へインライン化するとstart位置は同じになるため、
   // hygienic rename後のbinding名まで含めて呼び出し箇所を区別する。
@@ -357,6 +361,7 @@ export function createCompilerState(
     source,
     supportNames,
     transformedNodes,
+    renderedJsx: new Set(),
     declIdByKey: new Map(),
     declKind: new Map(),
     declOutputName: new Map(),

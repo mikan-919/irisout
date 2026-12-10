@@ -719,6 +719,43 @@ function keySelector(
   return undefined
 }
 
+function jsxFragmentError(node: t.Node): Error {
+  return Object.assign(
+    new Error(
+      'compile: JSX fragments are not supported yet; wrap the children in one element (scope limit)',
+    ),
+    { loc: node.loc },
+  )
+}
+
+function unsupportedJsxChild(child: NodePath<t.Node>): Error {
+  if (child.isJSXFragment()) return jsxFragmentError(child.node)
+  return Object.assign(new Error('compile: unsupported JSX child (scope limit)'), {
+    loc: child.node.loc,
+  })
+}
+
+// 描画木の外のJSX(属性値、テキスト式、derived、処理関数の中など)は式として
+// 生成コードへそのまま渡り、ビルド時実行の構文エラーや不正なclient moduleになる。
+// 描画木で処理しなかった最初のJSXを、その位置で拒否する。
+function assertJsxRendered(
+  ctx: CompilerState,
+  componentPath: NodePath<t.FunctionDeclaration>,
+): void {
+  componentPath.traverse({
+    'JSXElement|JSXFragment'(path: NodePath<t.JSXElement | t.JSXFragment>) {
+      if (ctx.renderedJsx.has(path.node)) return
+      if (path.isJSXFragment()) throw jsxFragmentError(path.node)
+      throw Object.assign(
+        new Error(
+          'compile: JSX outside the UI tree is not supported yet; use it as the render() element, its children, a keyed .map() item, or a conditional branch (scope limit)',
+        ),
+        { loc: path.node.loc },
+      )
+    },
+  })
+}
+
 function renderElement(
   ctx: CompilerState,
   elementPath: NodePath<t.JSXElement>,
@@ -726,6 +763,7 @@ function renderElement(
   handlerFns: HandlerFns,
   opts: RenderElementOpts = {},
 ): string {
+  ctx.renderedJsx.add(elementPath.node)
   const openingName = elementPath.node.openingElement.name
   if (openingName.type !== 'JSXIdentifier') {
     throw new Error('compile: unsupported JSX tag form (scope limit)')
@@ -736,6 +774,7 @@ function renderElement(
   const isVoid = !svgElement && htmlVoidElements.has(tagName)
   const closingTag = isVoid ? '' : `</${tagName}>`
 
+  if (tagName === 'Fragment') throw jsxFragmentError(elementPath.node)
   if (/^[A-Z]/.test(tagName)) {
     throw new Error(
       `compile: component references (<${tagName}/>) are not supported yet (scope limit)`,
@@ -842,9 +881,7 @@ function renderElement(
         })
         continue
       }
-      if (!child.isJSXExpressionContainer()) {
-        throw new Error('compile: unsupported JSX child (scope limit)')
-      }
+      if (!child.isJSXExpressionContainer()) throw unsupportedJsxChild(child)
       const exprPath = child.get('expression') as NodePath<t.Expression | t.JSXEmptyExpression>
       if (exprPath.isJSXEmptyExpression()) continue
       const contextProvider = resolveContextProviderExpression(
@@ -996,7 +1033,7 @@ function renderElement(
           continue
         }
         throw new Error('compile: unsupported JSX child (scope limit)')
-      } else throw new Error('compile: unsupported JSX child (scope limit)')
+      } else throw unsupportedJsxChild(child)
     }
     if (handlerAttrs.length === 0 && !actionAttr && dynAttrs.length === 0) {
       return `<${tagName}${attrs}>${inner}${closingTag}`
@@ -1637,6 +1674,7 @@ function renderConditionalUnit(
 export function renderCallJsx(stmt: NodePath<t.Statement>): NodePath<t.JSXElement> | null {
   if (stmt.isReturnStatement()) {
     const argument = stmt.get('argument')
+    if (argument.isJSXFragment()) throw jsxFragmentError(argument.node)
     return argument.isJSXElement() ? argument : null
   }
   if (!stmt.isExpressionStatement()) return null
@@ -1645,6 +1683,7 @@ export function renderCallJsx(stmt: NodePath<t.Statement>): NodePath<t.JSXElemen
   const callee = expr.node.callee
   if (callee.type !== 'Identifier' || callee.name !== 'render') return null
   const args = expr.get('arguments')
+  if (args.length === 1 && args[0]!.isJSXFragment()) throw jsxFragmentError(args[0]!.node)
   if (args.length !== 1 || !args[0]!.isJSXElement()) {
     throw new Error('compile: render() takes exactly one JSX element (scope limit)')
   }
@@ -1747,12 +1786,13 @@ export function splitComponentZones(
   let renderJsxPath: NodePath<t.JSXElement> | null = null
   for (let i = 0; i < stmts.length; i++) {
     const stmt = stmts[i]!
-    if (stmt.isReturnStatement() && !stmt.get('argument').isJSXElement()) {
+    // renderCallJsxがfragmentの返却を位置付きで先に拒否する。
+    const jsx = renderCallJsx(stmt)
+    if (stmt.isReturnStatement() && !jsx) {
       throw new Error(
         'compile: components declare UI with render(<JSX>) or return <JSX> (scope limit)',
       )
     }
-    const jsx = renderCallJsx(stmt)
     if (jsx) {
       if (renderIndex !== -1) {
         throw new Error(
@@ -1901,12 +1941,15 @@ function compileComponentUnchecked(
     ctx.effects.push(effect)
   }
 
+  let html: string
   try {
-    return renderElement(ctx, renderJsxPath, instanceId, movementZoneFns)
+    html = renderElement(ctx, renderJsxPath, instanceId, movementZoneFns)
   } catch (error) {
     if (error instanceof Error && !('loc' in error)) {
       Object.defineProperty(error, 'loc', { value: renderJsxPath.node.loc, configurable: true })
     }
     throw error
   }
+  assertJsxRendered(ctx, componentPath)
+  return html
 }

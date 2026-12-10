@@ -67,7 +67,10 @@ export function collectTopLevelComponents(
         (!renderOnly ||
           path.node.body.body.some(
             (statement) =>
-              (statement.type === 'ReturnStatement' && statement.argument?.type === 'JSXElement') ||
+              // fragmentを返す関数も部品として展開し、renderCallJsxの位置付き診断へ渡す。
+              (statement.type === 'ReturnStatement' &&
+                (statement.argument?.type === 'JSXElement' ||
+                  statement.argument?.type === 'JSXFragment')) ||
               (statement.type === 'ExpressionStatement' &&
                 statement.expression.type === 'CallExpression' &&
                 statement.expression.callee.type === 'Identifier' &&

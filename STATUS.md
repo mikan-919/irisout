@@ -5,6 +5,8 @@
 
 ## 現在地（2026-12-10）
 
+描画木の外に書いたJSXが式として生成コードへ残る不具合を修正した。イベント処理と`onMount`の中のJSXはコンパイルが成功し、JSXを含むclient moduleを出力していた。属性値、`derived`、二引数の`.map()`、条件分岐の枝や一覧の項目に書いたfragmentは、ビルド時実行の`Unexpected token '<'`となり、位置は先頭の`1:1`だった。描画木で処理したJSX要素を記録し、残ったJSXをその位置で拒否する。fragmentは位置にかかわらず要素で包む対処を示し、fragmentを返す部品も部品の参照として扱わず、そのファイルのfragmentの位置を示す。回帰試験10件は修正前の実装ですべて失敗する。全635試験、実例7種類と公式サイトの構築、保存済みのブラウザー操作検査を通過した。
+
 相対pathを`import.meta.url`から解決する`new URL()`は、入れ子のページで構築時に資源が出力されず、開発時は仮想moduleのURLを基準に解決されることを確認した。ルート直下でも開発時は解決できない。誤ったURLを黙って作らないよう、`compileProject()`はこの形を元の位置付きで拒否し、`?url`・`?worker`のimportを案内する。絶対pathの`new URL()`と`import.meta.env`は受理する。
 
 GitHub issue #8の`onMount`内の動的`import()`を受理した。部品関数の中にある文字列リテラルの`import()`を生成moduleへ残し、相対指定子は書いたファイルの位置から入口基準へ書き直す。補助関数とmodule直下は位置付きで拒否し、状態の初期値、`derived`、描画する式に残る`import()`は、ビルド時実行とSSRの前に指定子の位置を示して拒否する。SSR生成物には含めない。設計はADR-0073。入れ子のHonoページの`onMount`から別名なしで読み込むmoduleがViteの別チャンクになることを構築で確認し、Chromium 157の開発サーバーでhydrate後に読み込んだmoduleの値が表示へ反映されることを確認した。受理1件、拒否7種類、Vite構築1件の回帰試験は、修正前の実装で9件とも失敗する。
@@ -363,6 +365,8 @@ Motion変換を適用した。Markdown文書と保存済みPlaygroundの動的�
 - re-export、module循環、名前空間による相対importは対象外である。動的`import()`は部品のイベント処理、
   `onMount`、`effect`、`use`アクションの中で文字列リテラルの指定子に限り受理し、補助関数、module直下、
   状態の初期値、`derived`、描画する式では拒否する。
+- JSXは`render()`の要素とその子、key付き一覧の項目、条件分岐の枝でだけ扱う。fragment(`<>...</>`、
+  `<Fragment>`)は位置付きで拒否する。
 - 生成moduleの`import.meta.url`は元ファイルではなく仮想moduleの位置を指す。`compileProject()`は相対pathを
   `import.meta.url`から解決する`new URL()`を拒否し、元ファイルから解決される`?url`・`?worker`のimportを案内する。
 - 部品入力は一つのshorthand分割代入を使う。別名、spread、複数仮引数は対象外である。

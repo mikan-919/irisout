@@ -24,6 +24,7 @@ irisoutは静的に安全な更新経路を作れない構文を推測で処理�
 - ルート部品は参照されていないトップレベル関数を一つだけ置く。
 - 状態宣言は`render()`より前、イベントとライフサイクルは後に置く。
 - 部品の再帰、任意の部品値、循環moduleは扱わない。
+- JSXは`render()`の要素とその子、key付き一覧の項目、条件分岐の枝にだけ書ける。イベント処理や属性値の中のJSXと、fragment(`<>...</>`、`<Fragment>`)は扱わない。複数の要素は一つの要素で包む。
 - ブラウザ内コンパイラは相対import、外部import、ファイル読込みを扱わない。
 - Motion拡張は`layout`、`layoutId`、`initial`、`animate`、`transition`、`AnimatePresence`内の`exit`を扱う。`AnimatePresence`は通常要素の子として置き、退場対象のmotion要素を直下の条件分岐またはkey付き一覧に置く。退場は`mode="sync"`に限る。`variants`とgesture属性は扱わない。
 - 要求単位SSRではサーバーでイベント、ライフサイクル、`use`を実行しない。
