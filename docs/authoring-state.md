@@ -59,7 +59,7 @@ export function Price() {
 
 ルート部品では状態と派生値を`render()`より前に宣言する。イベント処理など、状態を書き換える関数は`render()`より後に置ける。この配置が解析範囲を示す。
 
-ソース版では、`render()`より前に状態を読まない通常の`const`も置ける。値は部品を作るときに一度だけ評価され、表示、イベント処理、`derived`、状態の初期値から参照できる。
+0.3.9以降は、`render()`より前に状態を読まない通常の`const`も置ける。値は部品を作るときに一度だけ評価され、表示、イベント処理、`derived`、状態の初期値から参照できる。
 
 ```jsx
 const labels = ['未着手', '対応中', '完了']
@@ -67,7 +67,7 @@ const format = new Intl.NumberFormat('ja-JP')
 const step = signal(0)
 ```
 
-この`const`は状態の変更に追随しない。`signal`や`derived`を読む初期値は拒否されるため、状態から計算する値は`derived`で宣言する。関数を代入する`const`、`let`、分割代入も`render()`より前には置けない。関数は`render()`より後に`function`で宣言する。公開版0.3.8は、`signal`と`derived`以外の宣言をすべて`compile: ... (scope limit)`で拒否する。
+この`const`は状態の変更に追随しない。`signal`や`derived`を読む初期値は拒否されるため、状態から計算する値は`derived`で宣言する。関数を代入する`const`、`let`、分割代入も`render()`より前には置けない。関数は`render()`より後に`function`で宣言する。0.3.8以前は、`signal`と`derived`以外の宣言をすべて`compile: ... (scope limit)`で拒否する。
 
 部品が生きている間に書き換える要求番号や生存状態は、表示に直接使わない値も`signal`で宣言する。
 

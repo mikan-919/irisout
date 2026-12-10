@@ -71,6 +71,6 @@ export function App() {
 
 循環importは拒否される。ブラウザ内コンパイラ`irisout/browser`は単一のソース文字列だけを扱うため、相対importや外部importを解決しない。
 
-ソース版では、部品のイベント処理、`onMount`、`effect`、`use`アクションの中に文字列リテラルの動的`import()`を書ける。相対パスは書いたファイルの位置から解決され、Viteが別のチャンクへ分割する。状態の初期値、`derived`、描画する式、相対moduleの補助関数とmodule直下は、ビルド時やサーバー描画で評価されうるため拒否される。公開版0.3.8は動的`import()`をすべて拒否する。
+0.3.9以降は、部品のイベント処理、`onMount`、`effect`、`use`アクションの中に文字列リテラルの動的`import()`を書ける。相対パスは書いたファイルの位置から解決され、Viteが別のチャンクへ分割する。状態の初期値、`derived`、描画する式、相対moduleの補助関数とmodule直下は、ビルド時やサーバー描画で評価されうるため拒否される。0.3.8以前は動的`import()`をすべて拒否する。
 
-生成moduleの`import.meta.url`は元ファイルの位置を指さないため、`new URL('./worker.js', import.meta.url)`のような相対pathの解決はソース版では拒否される。資源とWorkerは`?url`・`?worker`のimportで読み込む。
+生成moduleの`import.meta.url`は元ファイルの位置を指さないため、`new URL('./worker.js', import.meta.url)`のような相対pathの解決は0.3.9以降で拒否される。資源とWorkerは`?url`・`?worker`のimportで読み込む。
