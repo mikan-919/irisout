@@ -622,6 +622,27 @@ function referencesName(source: string, name: string): boolean {
   return new RegExp(`(?:^|[^A-Za-z0-9_$])${escaped}(?:$|[^A-Za-z0-9_$])`).test(source)
 }
 
+// ADR-0073: import()はブラウザーで実行する処理にだけ置ける。ビルド時実行とSSRで評価する
+// 状態の初期値や描画式に含まれると、Nodeがコンパイラ自身の位置から読み込みを始めるため、
+// 実行前に拒否する。文字列中の`import(`を誤って拒否しないよう、構文木で判定する。
+function assertNoServerDynamicImport(executedSource: string): void {
+  if (!/\bimport\s*\(/.test(executedSource)) return
+  let found: t.ImportExpression | null = null
+  traverse(parse(`(function () {${executedSource}\n})`, { sourceType: 'module' }), {
+    ImportExpression(path: NodePath<t.ImportExpression>) {
+      found = path.node
+      path.stop()
+    },
+  })
+  if (!found) return
+  // 指定子を引用すると、診断位置が元ファイルのimport()を指す。
+  const source = (found as t.ImportExpression).source
+  const specifier = source.type === 'StringLiteral' ? ` "${source.value}"` : ''
+  throw new Error(
+    `compile: dynamic import${specifier} cannot run during build-time rendering or SSR; call it from an event handler, onMount, effect, or use action (scope limit)`,
+  )
+}
+
 // ADR-0058: SSRで実行される式から到達する外部bindingだけを拒否する。
 // handler、lifecycle、actionだけが使うimportはSSR生成物へ含めない。
 function assertSsrExternalImportsUnused(
@@ -1200,6 +1221,7 @@ export function compileSource(source: string, options: CompileOptions = {}): Com
       ...out.instrumentedDeclStatements,
       `return \`${rootHtmlSource}\`;`,
     ].join('\n')
+    assertNoServerDynamicImport(instrumentedBody)
     // __esc__: テキストマーカー式値のテキストノード文脈エスケープ
     // (escape-initial-html design D2)。テキストノードなので `&` と `<` で十分。
     // __escAttr__: 動的属性の初期値焼き込み用の属性文脈エスケープ(ADR-0012
@@ -1578,6 +1600,9 @@ export function compileSource(source: string, options: CompileOptions = {}): Com
   const ssrCode =
     options.target === 'ssr'
       ? (() => {
+          assertNoServerDynamicImport(
+            [...out.instrumentedDeclStatements, `\`${ssrHtmlSource}\``].join('\n'),
+          )
           assertSsrExternalImportsUnused(
             options.externalImports ?? [],
             supportStatements,

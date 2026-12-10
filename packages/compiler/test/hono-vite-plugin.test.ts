@@ -285,4 +285,54 @@ export function Page() {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it('onMountの動的importを別名なしでViteのチャンクへ分割する', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'irisout-hono-vite-dynamic-'))
+    try {
+      writePage(
+        root,
+        'docs/editor',
+        `import { onMount, signal } from 'irisout'
+export function Page() {
+  const message = signal('loading')
+  render(<p>{message()}</p>)
+  onMount(() => {
+    void import('./browser-library.mjs').then((library) => message(library.label))
+  })
+}`,
+      )
+      writeFileSync(
+        path.join(root, 'docs', 'editor', 'browser-library.mjs'),
+        "export const label = window.location.href + ' browser-library-marker'",
+      )
+      writeFileSync(path.join(root, 'index.html'), '<!doctype html><div id="app"></div>')
+      const app = new Hono().route('/', createFileRouter(root))
+      // SSRは読み込み前の表示だけを返し、ブラウザー専用moduleをサーバーで実行しない。
+      const response = await app.request('/docs/editor')
+      expect(response.status).toBe(200)
+      expect(await response.text()).toContain('loading')
+
+      await build({
+        configFile: false,
+        root,
+        logLevel: 'silent',
+        plugins: [irisoutHono(app)],
+        resolve: {
+          alias: {
+            'irisout/routes': path.resolve(import.meta.dirname, '../../routes/src/index.ts'),
+            'irisout/runtime': path.resolve(import.meta.dirname, '../../runtime/src/index.ts'),
+          },
+        },
+        build: { outDir: 'dist' },
+      })
+      const scripts = readdirSync(path.join(root, 'dist', 'assets'))
+      const library = scripts.find((file) => /^browser-library-.*\.js$/.test(file))
+      expect(library).toBeDefined()
+      expect(readFileSync(path.join(root, 'dist', 'assets', library!), 'utf8')).toContain(
+        'browser-library-marker',
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })

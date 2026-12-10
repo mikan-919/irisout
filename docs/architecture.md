@@ -262,7 +262,9 @@ triage手続きで捌く — コンパイラの受理条件自体を場当たり
   componentはinline pathへ入り、通常のfunctionと
   `const`だけが補助宣言としてmodule scopeに残る。直接`const name = signal(initial)`、
   `const name = derived(() => expression)`は、
-  参照時だけ専用shared stateとして出力する。外部module、dynamic import、re-export、cycle、
+  参照時だけ専用shared stateとして出力する。部品関数内の文字列リテラルの`import()`は生成moduleへ
+  残し、ビルド時実行とSSRで評価する位置に残る場合は拒否する(ADR-0073)。補助関数とmodule直下の
+  dynamic import、re-export、cycle、
   直接形でないmodule scope stateは`compile:`エラーで拒否する。shared signalはinstance更新を
   購読し、shared derivedはその関数を読む既存の依存経路へ接続する。配列も通常のshared signalとして
   instanceのList更新へ通知する(ADR-0030/0037/0051)。

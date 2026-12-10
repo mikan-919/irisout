@@ -353,6 +353,75 @@ describe('compileProject: module boundary errors', () => {
     expect(result.code).not.toContain("'./card.css'")
   })
 
+  it('部品の処理に書いた動的importを生成moduleへ残し、SSRへ含めない', () => {
+    const entry = writeProject({
+      'main.jsx': `import { Panel } from './components/Panel.jsx'; export function App() {
+        const label = signal('import(x) は文字列');
+        render(<main><button onClick={() => { void import('./root-lib.js').then((m) => label(m.name)) }}>{label()}</button><Panel /></main>);
+        effect(() => { void import(\`external-package\`).then(() => label()) });
+      }`,
+      'components/Panel.jsx': `export function Panel() {
+        const ready = signal(false);
+        render(<p use={attach}>{ready() ? 'ready' : 'loading'}</p>);
+        onMount(() => { void import('./panel-lib.js').then(() => ready(true)) });
+        function attach(element) { void import('../shared/action-lib.js').then(() => element.remove()) }
+      }`,
+    })
+    const client = compileProject(entry)
+    expect(client.code).toContain("import('./root-lib.js')")
+    expect(client.code).toContain('import(`external-package`)')
+    expect(client.code).toContain('import("./components/panel-lib.js")')
+    expect(client.code).toContain('import("./shared/action-lib.js")')
+    expect(client.initialHtml).toContain('import(x) は文字列')
+
+    const ssr = compileProject(entry, { target: 'ssr' })
+    for (const specifier of ['root-lib', 'external-package', 'panel-lib', 'action-lib']) {
+      expect(ssr.ssrCode).not.toContain(specifier)
+    }
+  })
+
+  it.each([
+    [
+      '補助関数',
+      `export function App() { render(<p />) }\nexport function load() { return import('./dep.js') }`,
+      /dynamic import is only supported in component event handlers.*scope limit.*main\.jsx:2:33\]/,
+    ],
+    [
+      'module直下',
+      `const lazy = import('./dep.js')\nexport function App() { render(<p />) }`,
+      /dynamic import is only supported in component event handlers.*main\.jsx:1:14\]/,
+    ],
+    [
+      '式の指定子',
+      `export function App() { const name = signal('./a.js'); render(<p onClick={() => import(name())} />) }`,
+      /dynamic import requires one string literal specifier.*scope limit/,
+    ],
+    [
+      'import属性',
+      `export function App() { render(<p onClick={() => import('./a.json', { with: { type: 'json' } })} />) }`,
+      /dynamic import requires one string literal specifier.*scope limit/,
+    ],
+    [
+      '状態の初期値',
+      `export function App() {\n  const lazy = signal(import('./a.js'))\n  render(<p>{String(lazy())}</p>)\n}`,
+      /dynamic import "\.\/a\.js" cannot run during build-time rendering or SSR.*main\.jsx:2:30\]/,
+    ],
+    [
+      '描画式',
+      `export function App() {\n  render(<p>{String(import('./a.js'))}</p>)\n}`,
+      /dynamic import "\.\/a\.js" cannot run during build-time rendering or SSR.*main\.jsx:2:28\]/,
+    ],
+    [
+      'derived',
+      `export function App() {\n  const lazy = derived(() => import('./a.js'))\n  render(<p>{String(lazy())}</p>)\n}`,
+      /dynamic import "\.\/a\.js" cannot run during build-time rendering or SSR.*scope limit/,
+    ],
+  ])('ビルド時実行またはSSRで評価しうる動的importを拒否する: %s', (_name, source, message) => {
+    const entry = writeProject({ 'main.jsx': source })
+    expect(() => compileProject(entry)).toThrow(message)
+    expect(() => compileProject(entry, { target: 'ssr' })).toThrow(message)
+  })
+
   it('omits an unused external binding from the generated module', () => {
     const entry = writeProject({
       'main.jsx': `import { unused } from 'unused-package'; export function App() { render(<span>ready</span>) }`,

@@ -166,45 +166,16 @@ createFileRouter('./routes', {
 
 ### ブラウザー専用モジュールの遅延読み込み
 
-irisoutがコンパイルするJSXに動的`import()`を書くと、`onMount`内でも診断が出ます。Viteで読み込む補助モジュールに`import()`を置きます。
-
-```js
-// browser-loader.mjs
-export const loadBrowserLibrary = () => import('./browser-library.mjs')
-```
-
-```js
-// browser-library.mjs
-export const label = '読み込み完了'
-```
-
-Vite設定に次の`resolve.alias`を追加します。`browser-loader`はViteが解決する別名です。
-
-```ts
-// vite.config.ts
-import { fileURLToPath } from 'node:url'
-import { irisoutHono } from 'irisout/hono/vite'
-import { app } from './server/app.ts'
-
-export default {
-  plugins: [irisoutHono(app)],
-  resolve: {
-    alias: {
-      'browser-loader': fileURLToPath(new URL('./browser-loader.mjs', import.meta.url)),
-    },
-  },
-}
-```
+部品のイベント処理、`onMount`、`effect`、`use`アクションの中には動的`import()`を書けます。指定子は文字列リテラルに限ります。相対パスは`import()`を書いたファイルの位置から解決され、Viteが別のチャンクへ分割します。これらの処理はサーバー描画用の生成物から除かれるため、ライブラリーはブラウザーで初期化した時点で読み込まれます。
 
 ```jsx
-// routes/page.jsx
+// routes/editor/page.jsx
 import { onMount, signal } from 'irisout'
-import { loadBrowserLibrary } from 'browser-loader'
 
 export function Page() {
   const message = signal('読み込み中')
   onMount(() => {
-    void loadBrowserLibrary().then((library) => message(library.label))
+    void import('./browser-library.mjs').then((library) => message(library.label))
   })
   return (
     <html lang="ja">
@@ -219,6 +190,24 @@ export function Page() {
 }
 ```
 
-補助モジュールは相対パスではなく別名で取り込みます。`onMount`だけで使う取り込みはサーバー描画用の生成物から除かれ、ブラウザーで初期化した時点でライブラリーの読み込みが始まります。
+```js
+// routes/editor/browser-library.mjs
+export const label = '読み込み完了'
+```
+
+状態の初期値、`derived`、描画する式はビルド時やサーバー描画で評価されるため、`import()`を書くと診断が出ます。irisoutがリンクする相対モジュールの補助関数とモジュール直下も同じ理由で拒否します。読み込み処理を複数の部品で共有する場合は、Viteの`resolve.alias`で取り込む補助モジュールに`import()`を置きます。別名で取り込んだモジュールはirisoutがリンクせず、Viteがそのまま扱います。
+
+```ts
+// vite.config.ts
+import { fileURLToPath } from 'node:url'
+
+export default {
+  resolve: {
+    alias: {
+      'browser-loader': fileURLToPath(new URL('./browser-loader.mjs', import.meta.url)),
+    },
+  },
+}
+```
 
 版ごとの差分は[`CHANGELOG.md`](./CHANGELOG.md)を参照してください。

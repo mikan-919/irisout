@@ -118,6 +118,11 @@ Honoのファイル経路は、各pageをSSRする前に任意のファイル単
 - **THEN** Viteの構築と開発サーバーはページの仮想モジュールから`nested/page.css`を読み込み、
   直下の`page.css`を読み込まない
 
+#### Scenario: onMountの動的importを別チャンクにする
+
+- **WHEN** `docs/editor/page.tsx`の`onMount`が`import('./browser-library.mjs')`を呼ぶ
+- **THEN** Honoの要求は読み込み前の表示を返し、Viteの構築は`browser-library`を別チャンクとして出力する
+
 ### Requirement: JSXによる文書Layout
 
 部品合成後のUIがhtml要素なら文書ページとして扱わなければならない(SHALL)。その直接の子は空白とJSXコメントを除いてhead、bodyの順でなければならず、違反はコンパイル時に拒否しなければならない(SHALL)。document指定がない直接要求では文書型宣言を先頭へ加え、状態JSONとirisout-client.jsのmodule scriptをbody末尾へ挿入しなければならない(SHALL)。利用側にdocument関数を要求してはならない(SHALL NOT)。既存のdocument指定は優先しなければならない(SHALL)。

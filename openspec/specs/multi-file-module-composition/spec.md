@@ -57,10 +57,10 @@ props object、汎用component runtimeを出力してはならない(SHALL NOT)�
 - **THEN** 既存の単一file APIはmodule解決を行わず、`compile:`エラーを返す
 
 ### Requirement: 未対応module機能の明示拒否
-未解決path、dynamic import、相対moduleのnamespace/side-effect import、re-export、循環依存、トップレベル副作用、直接形でないトップレベルのstateは`compile:`で始まるエラーを返さなければならない(SHALL)。黙って無視してはならない(SHALL NOT)。外部packageとVite資源のimportはリンク対象にせず、生成moduleへ保存しなければならない(SHALL)。生成moduleの相対指定子は入口moduleのディレクトリーを基準としなければならず(SHALL)、依存moduleの相対資源importはqueryとhashを保ったまま入口基準のpathへ書き直さなければならない(SHALL)。
+未解決path、部品関数の外のdynamic import、相対moduleのnamespace/side-effect import、re-export、循環依存、トップレベル副作用、直接形でないトップレベルのstateは`compile:`で始まるエラーを返さなければならない(SHALL)。黙って無視してはならない(SHALL NOT)。外部packageとVite資源のimportはリンク対象にせず、生成moduleへ保存しなければならない(SHALL)。生成moduleの相対指定子は入口moduleのディレクトリーを基準としなければならず(SHALL)、依存moduleの相対資源importはqueryとhashを保ったまま入口基準のpathへ書き直さなければならない(SHALL)。
 
 #### Scenario: 未対応module構文を拒否する
-- **WHEN** module graphにdynamic import、相対moduleのnamespace/side-effect import、re-export、循環依存、または二引数のmodule scope signalが含まれる
+- **WHEN** module graphに補助関数またはmodule直下のdynamic import、相対moduleのnamespace/side-effect import、re-export、循環依存、または二引数のmodule scope signalが含まれる
 - **THEN** compileProjectは生成物を作らず、原因を示す`compile:`エラーを返す
 
 #### Scenario: 外部importと資源importを保存する
@@ -84,6 +84,31 @@ props object、汎用component runtimeを出力してはならない(SHALL NOT)�
 #### Scenario: module共有collectionを受理する
 - **WHEN** module graphに配列を初期値とする一引数signalが含まれ、componentがそのbindingを読む
 - **THEN** compileProjectは通常の共有signalをmodule scopeへ一度だけ生成し、各component instanceのList更新経路を購読させる
+
+### Requirement: 部品のブラウザー処理での動的import
+
+`compileProject()`は部品関数の中にある`import()`を生成moduleへ残さなければならない(SHALL)。指定子は文字列リテラルまたは式を含まないテンプレートリテラルに限り、相対指定子は書いたファイルの位置から入口moduleのディレクトリー基準へ書き直さなければならない(SHALL)。ビルド時実行とSSRで評価する状態の初期値、`derived`、描画する式に`import()`が残る場合は、元の位置を示す`compile:`エラーを返さなければならず(SHALL)、`import()`を実行してはならない(SHALL NOT)。SSR生成物へ動的importを含めてはならない(SHALL NOT)(ADR-0073)。
+
+#### Scenario: onMountの動的importを生成moduleへ残す
+
+- **WHEN** 入口がimportする`components/Panel.jsx`の`onMount`が`import('./panel-lib.js')`を呼び、入口のイベント処理が`import('./root-lib.js')`を呼ぶ
+- **THEN** client生成moduleは`import("./components/panel-lib.js")`と`import('./root-lib.js')`を含む
+- **AND** SSR生成物はどちらの指定子も含まない
+
+#### Scenario: ビルド時実行とSSRで評価する位置を拒否する
+
+- **WHEN** 状態の初期値、`derived`、または描画する式に`import('./a.js')`を書く
+- **THEN** clientとSSRのどちらのtargetも、指定子の元の位置を示す`compile:`エラーを返す
+
+#### Scenario: 指定子と置き場所を限定する
+
+- **WHEN** `import()`の指定子が式である、第二引数を持つ、または補助関数かmodule直下に書かれている
+- **THEN** compileProjectは`import()`の元の位置を示す`compile:`エラーを返す
+
+#### Scenario: 文字列中のimport表記を拒否しない
+
+- **WHEN** 状態の初期値が文字列`'import(x)'`を含む
+- **THEN** compileProjectは成功し、初期HTMLへその文字列を出力する
 
 ### Requirement: Vite通常経路
 

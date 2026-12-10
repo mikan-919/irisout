@@ -5,6 +5,8 @@
 
 ## 現在地（2026-12-10）
 
+GitHub issue #8の`onMount`内の動的`import()`を受理した。部品関数の中にある文字列リテラルの`import()`を生成moduleへ残し、相対指定子は書いたファイルの位置から入口基準へ書き直す。補助関数とmodule直下は位置付きで拒否し、状態の初期値、`derived`、描画する式に残る`import()`は、ビルド時実行とSSRの前に指定子の位置を示して拒否する。SSR生成物には含めない。設計はADR-0073。入れ子のHonoページの`onMount`から別名なしで読み込むmoduleがViteの別チャンクになることを構築で確認し、Chromium 157の開発サーバーでhydrate後に読み込んだmoduleの値が表示へ反映されることを確認した。受理1件、拒否7種類、Vite構築1件の回帰試験は、修正前の実装で9件とも失敗する。
+
 入口以外のファイルの相対資源importが、生成moduleの位置を基準に解決される不具合を修正した。`nested/page.tsx`の`import './page.css'`はHono連携の構築で`UNRESOLVED_IMPORT`となり、開発サーバーでも解決に失敗した。部品ファイル`components/Card.jsx`の`./card.css`は、入口の隣の`./card.css`として生成moduleへ出力されていた。Vite rootや作業ディレクトリーに同名のファイルがある場合は、失敗せずに別のファイルを読み込む。生成moduleの相対指定子を入口moduleのディレクトリー基準と定め、module linkerが依存moduleの資源importを解決済みpathから書き直す。`irisout/vite`と経路のVite連携は、仮想moduleの相対importを`resolveId`の`order: 'pre'`で入口ファイルから解決する。同名の囮ファイルを置いた構築と開発サーバーの回帰試験を加え、修正前の実装で3件が失敗することを確認した。全614試験、静的・型検査、実例・公開物・公式サイトの構築、梱包物の導入検査、Hono 4.13.8での経路検査を通過した。
 
 既知の制約に残していた`vp -C apps/web dev`の経路仮想module 404は、現行ソースでは再現しない。開発サーバーで経路仮想moduleがHTTP 200を返し、Chromium 157で文書ページのhydrateと文書再読み込みなしの遷移を確認したため、既知の制約から外した。残る404は`/favicon.ico`だけである。
@@ -356,7 +358,9 @@ Motion変換を適用した。Markdown文書と保存済みPlaygroundの動的�
   外部通信や結果表示の権限分離は`playground-isolated-execution`の責務である。
 - `compile()`のトップレベルは関数宣言とcontext keyに限る。`compileProject()`は相対
   `.js`/`.jsx`の静的importを連結し、外部moduleとVite資源importは生成物へ残す。
-- dynamic import、re-export、module循環、名前空間による相対importは対象外である。
+- re-export、module循環、名前空間による相対importは対象外である。動的`import()`は部品のイベント処理、
+  `onMount`、`effect`、`use`アクションの中で文字列リテラルの指定子に限り受理し、補助関数、module直下、
+  状態の初期値、`derived`、描画する式では拒否する。
 - 部品入力は一つのshorthand分割代入を使う。別名、spread、複数仮引数は対象外である。
 - `children`は部品本体のJSXにある直接の子位置でだけ使える。自己再帰と相互再帰は対象外である。
 - 動的属性は`checked`、`disabled`、`value`をDOMプロパティへ、その他を属性へ反映する。動的な

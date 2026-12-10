@@ -295,17 +295,39 @@ function parseModuleUnchecked(filePath: string, source: string): ModuleRecord {
     }
   }
 
-  // import()はImportノードをcalleeに持つCallExpressionとして現れる。静的な
-  // ImportDeclaration以外を残すと、リンク後のnew Function()で扱えないため、
-  // module本体全体を走査して先に拒否する。
+  // ADR-0073: import()はブラウザーだけで読み込むmoduleのために、部品関数の中でだけ受理する。
+  // 補助関数とmodule直下はビルド時実行とSSRで評価されうるため拒否する。部品内でも描画時に
+  // 評価する位置は、compileSourceが生成後の式から拒否する。指定子はViteが静的に分割できる
+  // 文字列に限る。Babel 8はimport()をImportExpressionとして返し、旧形式のCallExpressionは
+  // 解析経路が異なるため従来どおり拒否する。
   traverse(ast, {
     CallExpression(path: NodePath<t.CallExpression>) {
       if (path.node.callee.type === 'Import') {
         throw compileError(`dynamic import is not supported in module "${filePath}"`)
       }
     },
-    ImportExpression() {
-      throw compileError(`dynamic import is not supported in module "${filePath}"`)
+    ImportExpression(path: NodePath<t.ImportExpression>) {
+      const loc = path.node.loc
+      if (path.node.options || staticSpecifier(path.node.source) === null) {
+        throw Object.assign(
+          compileError(`dynamic import requires one string literal specifier in "${filePath}"`),
+          { loc },
+        )
+      }
+      const statement = path.findParent((parent) => parent.parentPath?.isProgram() ?? false)?.node
+      const declaration =
+        statement?.type === 'ExportNamedDeclaration' ||
+        statement?.type === 'ExportDefaultDeclaration'
+          ? statement.declaration
+          : statement
+      if (declaration?.type !== 'FunctionDeclaration' || !hasRenderCall(declaration)) {
+        throw Object.assign(
+          compileError(
+            `dynamic import is only supported in component event handlers, onMount, effect, and use actions in "${filePath}"`,
+          ),
+          { loc },
+        )
+      }
     },
   })
 
@@ -355,17 +377,32 @@ function resolveResource(specifier: string, fromFile: string): string | null {
   return resourcePath
 }
 
-// 生成moduleの相対指定子は入口moduleのディレクトリーを基準とする。依存moduleの資源importを
-// そのまま連結すると、`components/`内の`./card.css`が入口の隣を指すため、解決済みのpathから
-// 書き直す。`?url`や`?worker`はViteの解釈に使うため保持する。
-function rebaseResourceSpecifier(
+// 生成moduleの相対指定子は入口moduleのディレクトリーを基準とする。依存moduleの資源importや
+// 動的importをそのまま連結すると、`components/`内の`./card.css`が入口の隣を指すため、
+// 書いたファイルの位置から書き直す。`?url`や`?worker`はViteの解釈に使うため保持する。
+function rebaseRelativeSpecifier(
   specifier: string,
-  resourcePath: string,
+  fromFile: string,
   entryDirectory: string,
 ): string {
-  const suffix = specifier.slice((specifier.split(/[?#]/, 1)[0] ?? specifier).length)
-  const relative = path.relative(entryDirectory, resourcePath).split(path.sep).join('/')
-  return `${relative.startsWith('../') ? '' : './'}${relative}${suffix}`
+  const pathPart = specifier.split(/[?#]/, 1)[0] ?? specifier
+  const relative = path
+    .relative(entryDirectory, path.resolve(path.dirname(fromFile), pathPart))
+    .split(path.sep)
+    .join('/')
+  return `${relative.startsWith('../') ? '' : './'}${relative}${specifier.slice(pathPart.length)}`
+}
+
+function staticSpecifier(node: t.Node): string | null {
+  if (node.type === 'StringLiteral') return node.value
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
+    return node.quasis[0]?.value.cooked ?? null
+  }
+  return null
+}
+
+function isRelativeSpecifier(specifier: string): boolean {
+  return specifier.startsWith('./') || specifier.startsWith('../')
 }
 
 function findModuleStateCall(node: t.Node): string | null {
@@ -570,9 +607,9 @@ function renameModuleBindingsUnchecked(
   record.externalStatements = []
   for (const external of record.externalImports) {
     if (external.resourcePath) {
-      const specifier = rebaseResourceSpecifier(
+      const specifier = rebaseRelativeSpecifier(
         external.statement.source.value,
-        external.resourcePath,
+        record.filePath,
         entryDirectory,
       )
       // 入口moduleの指定子は変わらないため、元の引用符を保つ。
@@ -609,6 +646,13 @@ function renameModuleBindingsUnchecked(
       if (!name.isJSXIdentifier()) return
       const next = jsxRenames.get(name.node.name)
       if (next && /^[A-Z]/.test(name.node.name)) name.node.name = next
+    },
+    // ADR-0073: 動的importの相対指定子も資源importと同じく入口基準へ書き直す。
+    ImportExpression(path: NodePath<t.ImportExpression>) {
+      const specifier = staticSpecifier(path.node.source)
+      if (specifier === null || !isRelativeSpecifier(specifier)) return
+      const rebased = rebaseRelativeSpecifier(specifier, record.filePath, entryDirectory)
+      if (rebased !== specifier) path.node.source = t.stringLiteral(rebased)
     },
   })
 
