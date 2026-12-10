@@ -39,7 +39,8 @@ describe('irisoutRoutes Vite連携', () => {
       expect(watched).toContain(path.join(root, 'page.tsx'))
       expect(watched).toContain(path.join(root, 'users', '[id]', 'page.tsx'))
 
-      const resolveId = plugin.resolveId as unknown as (id: string) => string | null
+      const resolveId = (plugin.resolveId as unknown as { handler: (id: string) => string | null })
+        .handler
       const mainId = resolveId('virtual:irisout-routes')
       expect(mainId).toBe(path.join(root, '.irisout-virtual%3Airisout-routes.js'))
       if (!mainId) throw new Error('routes virtual module did not resolve')
@@ -80,7 +81,8 @@ describe('irisoutRoutes Vite連携', () => {
         addWatchFile(filePath: string): void
       }) => void
       buildStart.call({ addWatchFile: () => {} })
-      const resolveId = plugin.resolveId as unknown as (id: string) => string | null
+      const resolveId = (plugin.resolveId as unknown as { handler: (id: string) => string | null })
+        .handler
       const mainId = resolveId('virtual:irisout-routes')
       if (!mainId) throw new Error('routes virtual module did not resolve')
       const load = plugin.load as unknown as (id: string) => { code: string } | null

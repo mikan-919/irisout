@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { build, createServer } from 'vite-plus'
 import { describe, expect, it } from 'vite-plus/test'
 import { irisout } from '../../vite-plugin/src/index.ts'
 
@@ -66,7 +67,8 @@ describe('irisout Vite連携', () => {
     configureServer(server)
     expect(new Set(addedByServer)).toEqual(new Set([project.entry, helperPath]))
 
-    const resolveId = plugin.resolveId as unknown as (id: string) => string | null
+    const resolveId = (plugin.resolveId as unknown as { handler: (id: string) => string | null })
+      .handler
     const resolvedId = resolveId('virtual:test-entry')
     expect(resolvedId).toBe(path.join(project.root, '.irisout-virtual%3Atest-entry.js'))
 
@@ -124,7 +126,8 @@ describe('irisout Vite連携', () => {
     }) => void
     configResolved({ root: project.root, command: 'serve' })
 
-    const resolveId = plugin.resolveId as unknown as (id: string) => string | null
+    const resolveId = (plugin.resolveId as unknown as { handler: (id: string) => string | null })
+      .handler
     expect(resolveId('virtual:irisout-entry')).toBe('\0virtual:irisout-entry')
 
     const load = plugin.load as unknown as (id: string) => { code: string } | null
@@ -157,5 +160,53 @@ describe('irisout Vite連携', () => {
       await handleHotUpdate({ file: path.join(project.root, 'unrelated.js'), server }),
     ).toBeUndefined()
     expect(sent).toHaveLength(0)
+  })
+
+  it('入口と依存moduleの相対資源importを各ファイルの位置から解決する', async () => {
+    const project = writeProject({
+      'src/App.jsx': `import './app.css'; import { Card } from './components/Card.jsx'; export function App() { render(<Card />); }`,
+      'src/app.css': '.app { color: rgb(1, 2, 3); }',
+      'src/components/Card.jsx': `import './card.css'; export function Card() { render(<p>card</p>); }`,
+      'src/components/card.css': '.card { color: rgb(4, 5, 6); }',
+      // 仮想moduleの位置から解決すると、これらの同名ファイルを黙って読み込む。
+      'app.css': '.decoy-app { color: rgb(9, 9, 9); }',
+      'src/card.css': '.decoy-card { color: rgb(9, 9, 9); }',
+      'index.html':
+        '<!doctype html><div id="app"><!--irisout-html--></div><script type="module" src="/main.js"></script>',
+      'main.js': "import 'virtual:irisout-entry'\n",
+    })
+    const config = {
+      configFile: false as const,
+      root: project.root,
+      logLevel: 'silent' as const,
+      plugins: [irisout({ entry: 'src/App.jsx' })],
+      resolve: {
+        alias: {
+          'irisout/runtime': path.resolve(import.meta.dirname, '../../runtime/src/index.ts'),
+        },
+      },
+    }
+    await build({ ...config, build: { outDir: 'dist' } })
+    const assets = path.join(project.root, 'dist', 'assets')
+    const styles = readdirSync(assets)
+      .filter((file) => file.endsWith('.css'))
+      .map((file) => readFileSync(path.join(assets, file), 'utf8'))
+      .join('\n')
+    expect(styles).toContain('.app{color:#010203}')
+    expect(styles).toContain('.card{color:#040506}')
+    expect(styles).not.toContain('decoy')
+
+    const server = await createServer({
+      ...config,
+      plugins: [irisout({ entry: 'src/App.jsx' })],
+      server: { middlewareMode: true, ws: false },
+    })
+    try {
+      const entry = await server.transformRequest('virtual:irisout-entry')
+      expect(entry?.code).toContain('import "/src/app.css"')
+      expect(entry?.code).toContain('import "/src/components/card.css"')
+    } finally {
+      await server.close()
+    }
   })
 })

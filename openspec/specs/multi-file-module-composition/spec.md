@@ -57,7 +57,7 @@ props object、汎用component runtimeを出力してはならない(SHALL NOT)�
 - **THEN** 既存の単一file APIはmodule解決を行わず、`compile:`エラーを返す
 
 ### Requirement: 未対応module機能の明示拒否
-未解決path、dynamic import、相対moduleのnamespace/side-effect import、re-export、循環依存、トップレベル副作用、直接形でないトップレベルのstateは`compile:`で始まるエラーを返さなければならない(SHALL)。黙って無視してはならない(SHALL NOT)。外部packageとVite資源のimportはリンク対象にせず、生成moduleへ保存しなければならない(SHALL)。
+未解決path、dynamic import、相対moduleのnamespace/side-effect import、re-export、循環依存、トップレベル副作用、直接形でないトップレベルのstateは`compile:`で始まるエラーを返さなければならない(SHALL)。黙って無視してはならない(SHALL NOT)。外部packageとVite資源のimportはリンク対象にせず、生成moduleへ保存しなければならない(SHALL)。生成moduleの相対指定子は入口moduleのディレクトリーを基準としなければならず(SHALL)、依存moduleの相対資源importはqueryとhashを保ったまま入口基準のpathへ書き直さなければならない(SHALL)。
 
 #### Scenario: 未対応module構文を拒否する
 - **WHEN** module graphにdynamic import、相対moduleのnamespace/side-effect import、re-export、循環依存、または二引数のmodule scope signalが含まれる
@@ -67,6 +67,11 @@ props object、汎用component runtimeを出力してはならない(SHALL NOT)�
 - **WHEN** module graphが外部package、CSS、`?url`、`?worker`をimportする
 - **THEN** compileProjectはimportを生成moduleへ残し、相対資源のpathを監視対象へ含める
 - **AND** 外部packageの本体をirisoutの部品として解析しない
+
+#### Scenario: 依存moduleの相対資源importを入口基準へ書き直す
+- **WHEN** 入口`src/main.jsx`がimportする`src/components/Card.jsx`が`./card.css`と`./icon.svg?url`をimportする
+- **THEN** 生成moduleは`./components/card.css`と`./components/icon.svg?url`をimportする
+- **AND** 入口moduleが書いた相対資源の指定子は変更しない
 
 #### Scenario: module共有signalを受理する
 - **WHEN** module graphに単純な`const count = signal(initial)`が含まれ、componentがcountを読む
@@ -91,3 +96,10 @@ component functionの実行時呼び出しを含めてはならない(SHALL NOT)
 - **WHEN** `IRISOUT_ENTRY`へ複数module fixtureのentry pathを設定してデモをbuildする
 - **THEN** `index.html`へ初期HTML、`app.js`へhydrate codeが出力され、component functionと
   build-time用state wrapperは出力されない
+
+#### Scenario: 生成moduleの相対importを入口ファイルから解決する
+
+- **WHEN** Vite rootの`src/App.jsx`を入口とし、入口が`./app.css`、依存moduleが`./card.css`を
+  importし、Vite rootと`src/`にも同名のCSSがある
+- **THEN** Viteの構築と開発サーバーは`src/app.css`と依存module側の`card.css`を読み込み、
+  同名の別ファイルを読み込まない

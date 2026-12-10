@@ -306,17 +306,27 @@ function createRoutesPlugin(
         })
       }
     },
-    resolveId(id: string) {
-      if (
-        id === virtualModuleId ||
-        (!build && emitEntry && id.split('?', 1)[0] === '/irisout-client.js')
-      ) {
-        return resolvedVirtualModuleId
-      }
-      if (id.startsWith(`${virtualModuleId}${PAGE_MODULE_MARKER}`)) {
-        return pageResolvedId(id)
-      }
-      return null
+    resolveId: {
+      // pageの生成moduleが持つ相対importはpageファイルを基準に解決する。vite:resolveより
+      // 先に処理しないと、仮想moduleの位置(開発時は作業ディレクトリー、本番はroot)にある
+      // 同名の別ファイルを拾う。
+      order: 'pre',
+      handler(id, importer, resolveOptions) {
+        if (
+          id === virtualModuleId ||
+          (!build && emitEntry && id.split('?', 1)[0] === '/irisout-client.js')
+        ) {
+          return resolvedVirtualModuleId
+        }
+        if (id.startsWith(`${virtualModuleId}${PAGE_MODULE_MARKER}`)) {
+          return pageResolvedId(id)
+        }
+        const pageFile = importer === undefined ? undefined : pageIds.get(importer)
+        if (pageFile && (id.startsWith('./') || id.startsWith('../'))) {
+          return this.resolve(id, pageFile, { ...resolveOptions, skipSelf: true })
+        }
+        return null
+      },
     },
     load(id: string) {
       const current = ensureCompiled()

@@ -332,6 +332,27 @@ describe('compileProject: module boundary errors', () => {
     )
   })
 
+  it('依存moduleの相対資源importを入口のディレクトリー基準へ書き直す', () => {
+    const entry = writeProject(
+      {
+        'src/main.jsx': `import './main.css'; import { Card } from './components/Card.jsx'; export function App() { render(<Card />) }`,
+        'src/main.css': '.main {}',
+        'src/components/Card.jsx': `import './card.css'; import iconUrl from './icon.svg?url'; import shared from '../../shared/tokens.css?inline'; export function Card() { render(<p>card</p>); onMount(() => { console.log(iconUrl, shared) }) }`,
+        'src/components/card.css': '.card {}',
+        'src/components/icon.svg': '<svg xmlns="http://www.w3.org/2000/svg" />',
+        'shared/tokens.css': ':root {}',
+      },
+      'src/main.jsx',
+    )
+    const result = compileProject(entry)
+    // 入口の指定子は変えず、依存moduleの指定子だけを生成moduleの位置から辿れる形にする。
+    expect(result.code).toContain("import './main.css'")
+    expect(result.code).toContain('import "./components/card.css"')
+    expect(result.code).toContain('from "./components/icon.svg?url"')
+    expect(result.code).toContain('from "../shared/tokens.css?inline"')
+    expect(result.code).not.toContain("'./card.css'")
+  })
+
   it('omits an unused external binding from the generated module', () => {
     const entry = writeProject({
       'main.jsx': `import { unused } from 'unused-package'; export function App() { render(<span>ready</span>) }`,

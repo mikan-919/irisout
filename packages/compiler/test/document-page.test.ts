@@ -142,7 +142,7 @@ describe('JSX文書ページ', () => {
       const plugin = irisoutHono(app)
       ;(plugin.configResolved as unknown as (config: unknown) => void)({ root, command: 'serve' })
       ;(plugin.buildStart as unknown as (this: unknown) => void).call({ addWatchFile() {} })
-      const resolve = plugin.resolveId as unknown as (id: string) => string
+      const resolve = (plugin.resolveId as unknown as { handler: (id: string) => string }).handler
       const load = plugin.load as unknown as (id: string) => { code: string }
       let code = load(resolve('virtual:irisout-routes')).code
       code = code.replaceAll(

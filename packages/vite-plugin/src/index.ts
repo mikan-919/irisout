@@ -112,8 +112,18 @@ export function irisout(options: IrisoutPluginOptions): Plugin {
       const current = ensureCompiled()
       server.watcher.add([...current.dependencies])
     },
-    resolveId(id: string) {
-      return id === virtualModuleId ? resolvedVirtualModuleId : null
+    resolveId: {
+      // 生成moduleの相対importは入口ファイルを基準に解決する。vite:resolveより先に
+      // 処理しないと、仮想moduleの位置(開発時は作業ディレクトリー、本番はroot)にある
+      // 同名の別ファイルを拾う。
+      order: 'pre',
+      handler(id, importer, resolveOptions) {
+        if (id === virtualModuleId) return resolvedVirtualModuleId
+        if (importer === resolvedVirtualModuleId && (id.startsWith('./') || id.startsWith('../'))) {
+          return this.resolve(id, entryPath, { ...resolveOptions, skipSelf: true })
+        }
+        return null
+      },
     },
     load(id: string) {
       if (id !== resolvedVirtualModuleId) return null

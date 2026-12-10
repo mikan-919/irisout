@@ -1,0 +1,7 @@
+# 設計
+
+生成moduleの相対指定子は入口moduleのディレクトリーを基準とする。module linkerは依存moduleの相対資源importを解決済みのpathから入口基準へ書き直し、queryとhashを保つ。入口moduleの指定子は変えない。
+
+Vite連携の仮想moduleは、開発時はNUL始まりのID、構築時はVite root直下のpathを持つため、Viteは相対importを作業ディレクトリーまたはrootから解決する。`irisout/vite`と経路の連携は`resolveId`を`order: 'pre'`で登録し、仮想moduleを読み込み元とする相対importを入口ファイルを読み込み元として`this.resolve`へ渡す。`vite:resolve`より後に処理すると、仮想moduleの位置に同名のファイルがある場合にそちらを読み込む。
+
+採らなかった案: 指定子を絶対pathへ書き直す案は、Vite連携の変更を省けるが、生成物へ利用者の環境のpathを残し、Windowsのpath表記も扱う必要がある。仮想moduleのIDを入口のディレクトリー内のpathにする案は、構築時には効くが、開発時はブラウザーの要求URLから仮想moduleへ戻す処理が追加で必要になる。

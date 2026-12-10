@@ -3,7 +3,11 @@
 実装の現在地、完了した段階、既知の制約を記録する。設計判断は`docs/adr/`、受入条件は
 `openspec/specs/`、今後の作業は`ROADMAP.md`を正本とする。
 
-## 現在地（2026-11-19）
+## 現在地（2026-12-10）
+
+入口以外のファイルの相対資源importが、生成moduleの位置を基準に解決される不具合を修正した。`nested/page.tsx`の`import './page.css'`はHono連携の構築で`UNRESOLVED_IMPORT`となり、開発サーバーでも解決に失敗した。部品ファイル`components/Card.jsx`の`./card.css`は、入口の隣の`./card.css`として生成moduleへ出力されていた。Vite rootや作業ディレクトリーに同名のファイルがある場合は、失敗せずに別のファイルを読み込む。生成moduleの相対指定子を入口moduleのディレクトリー基準と定め、module linkerが依存moduleの資源importを解決済みpathから書き直す。`irisout/vite`と経路のVite連携は、仮想moduleの相対importを`resolveId`の`order: 'pre'`で入口ファイルから解決する。同名の囮ファイルを置いた構築と開発サーバーの回帰試験を加え、修正前の実装で3件が失敗することを確認した。全614試験、静的・型検査、実例・公開物・公式サイトの構築、梱包物の導入検査、Hono 4.13.8での経路検査を通過した。
+
+既知の制約に残していた`vp -C apps/web dev`の経路仮想module 404は、現行ソースでは再現しない。開発サーバーで経路仮想moduleがHTTP 200を返し、Chromium 157で文書ページのhydrateと文書再読み込みなしの遷移を確認したため、既知の制約から外した。残る404は`/favicon.ico`だけである。
 
 タグ`v0.3.8`を送信し、npmに0.3.8を公開した。初回の公開版導入検査は、12回の試行でBunが版を解決できず失敗した。配布物を取得できることを確認して公開ジョブだけを再実行し、公開版の導入検査とGitHubリリースの作成が通過した。
 
@@ -388,8 +392,6 @@ Motion変換を適用した。Markdown文書と保存済みPlaygroundの動的�
 - PlaygroundのMonaco 0.56.0は、最小構成のエディターAPI上で標準のコードレンズ・入力候補・インレイヒントなどの
   寄与機能を初期化すると、開発時コンソールへ不足サービスの例外を出す。構文色分け、入力、保存、実行は継続
   できるが、これらの機能の一部は現在の監査対象外である。
-- 2026-09-23時点で`vp -C apps/web dev`から文書ページを開くと、hydrate用の経路仮想moduleが404となる。
-  サーバー描画した本文とCSSは表示される。`bun run dev site`の構築済み配信では再現しない。
 
 対応範囲の詳細と拒否例は`docs/getting-started.md`、`docs/architecture.md`、
 `openspec/specs/`を参照する。

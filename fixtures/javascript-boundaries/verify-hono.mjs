@@ -20,7 +20,9 @@ try {
   group.onError((error, context) => context.text(error.message, 500))
   const app = new Hono().route('/apps', group)
   const plugin = irisoutHono(app)
-  const id = plugin.resolveId('virtual:irisout-routes')
+  // 解決処理は0.3.8までは関数、以降はorder付きのhook objectである。
+  const resolveId = plugin.resolveId.handler ?? plugin.resolveId
+  const id = resolveId('virtual:irisout-routes')
   const source = plugin.load(id).code
   assert.ok(source.includes('"path":"/apps/pages"'))
   const response = await app.request('/apps/pages')

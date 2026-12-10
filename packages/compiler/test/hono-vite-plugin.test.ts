@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Hono } from 'hono'
@@ -127,7 +127,8 @@ describe('irisoutHono Vite連携', () => {
         { type: 'chunk', id: 'virtual:irisout-routes', fileName: 'irisout-client.js' },
       ])
 
-      const resolveId = plugin.resolveId as unknown as (id: string) => string | null
+      const resolveId = (plugin.resolveId as unknown as { handler: (id: string) => string | null })
+        .handler
       const mainId = resolveId('virtual:irisout-routes')
       if (!mainId) throw new Error('Hono routes virtual module did not resolve')
       const load = plugin.load as unknown as (id: string) => { code: string } | null
@@ -152,7 +153,8 @@ describe('irisoutHono Vite連携', () => {
       group.onError((error, context) => context.text(error.message, 500))
       const app = new Hono().route('/apps', group)
       const plugin = irisoutHono(app)
-      const resolveId = plugin.resolveId as unknown as (id: string) => string | null
+      const resolveId = (plugin.resolveId as unknown as { handler: (id: string) => string | null })
+        .handler
       const load = plugin.load as unknown as (id: string) => { code: string } | null
       expect(load(resolveId('virtual:irisout-routes')!)?.code).toContain('"path":"/apps/pages"')
       const response = await app.request('/apps/pages')
@@ -225,6 +227,60 @@ export function Page() {
       )
       expect(scripts.length).toBeGreaterThanOrEqual(3)
       expect(scripts).toContainEqual(expect.stringMatching(/^browser-library-.*\.js$/))
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('入れ子のpageの相対資源importをpageのディレクトリーから解決する', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'irisout-hono-vite-resource-'))
+    const alias = {
+      'irisout/routes': path.resolve(import.meta.dirname, '../../routes/src/index.ts'),
+      'irisout/runtime': path.resolve(import.meta.dirname, '../../runtime/src/index.ts'),
+    }
+    try {
+      writePage(
+        root,
+        'nested',
+        'import \'./page.css\'\nexport function Page() { render(<p class="nested">nested</p>); }',
+      )
+      writeFileSync(path.join(root, 'nested', 'page.css'), '.nested { color: rgb(1, 2, 3); }')
+      // 仮想moduleの位置から解決すると、こちらの同名ファイルを黙って読み込む。
+      writeFileSync(path.join(root, 'page.css'), '.decoy { color: rgb(9, 9, 9); }')
+      writeFileSync(path.join(root, 'index.html'), '<!doctype html><div id="app"></div>')
+      const app = new Hono().route('/', createFileRouter(root))
+
+      await build({
+        configFile: false,
+        root,
+        logLevel: 'silent',
+        plugins: [irisoutHono(app)],
+        resolve: { alias },
+        build: { outDir: 'dist' },
+      })
+      const styles = readdirSync(path.join(root, 'dist', 'assets'))
+        .filter((file) => file.endsWith('.css'))
+        .map((file) => readFileSync(path.join(root, 'dist', 'assets', file), 'utf8'))
+        .join('\n')
+      expect(styles).toContain('.nested{color:#010203}')
+      expect(styles).not.toContain('decoy')
+
+      const server = await createServer({
+        configFile: false,
+        root,
+        logLevel: 'silent',
+        plugins: [irisoutHono(app)],
+        resolve: { alias },
+        server: { middlewareMode: true, ws: false },
+      })
+      try {
+        const page = await server.transformRequest(
+          `virtual:irisout-routes:page:${encodeURIComponent('/nested')}`,
+        )
+        expect(page?.code).toContain('import "/nested/page.css"')
+      } finally {
+        await server.close()
+      }
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

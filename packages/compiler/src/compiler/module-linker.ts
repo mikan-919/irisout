@@ -1,6 +1,7 @@
 // compileProject()が使う静的module linker。入口から相対importを辿り、ASTの
 // bindingをmodule固有名へ変更してから一つのprogramへ連結する。対象は小規模な
-// .js/.jsx/.ts/.tsx moduleで、外部moduleとViteの資源importはそのまま生成moduleへ渡す。
+// .js/.jsx/.ts/.tsx moduleで、外部moduleとViteの資源importは生成moduleへ渡す。
+// 相対資源の指定子は入口moduleのディレクトリー基準へ書き直す。
 
 import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -354,6 +355,19 @@ function resolveResource(specifier: string, fromFile: string): string | null {
   return resourcePath
 }
 
+// 生成moduleの相対指定子は入口moduleのディレクトリーを基準とする。依存moduleの資源importを
+// そのまま連結すると、`components/`内の`./card.css`が入口の隣を指すため、解決済みのpathから
+// 書き直す。`?url`や`?worker`はViteの解釈に使うため保持する。
+function rebaseResourceSpecifier(
+  specifier: string,
+  resourcePath: string,
+  entryDirectory: string,
+): string {
+  const suffix = specifier.slice((specifier.split(/[?#]/, 1)[0] ?? specifier).length)
+  const relative = path.relative(entryDirectory, resourcePath).split(path.sep).join('/')
+  return `${relative.startsWith('../') ? '' : './'}${relative}${suffix}`
+}
+
 function findModuleStateCall(node: t.Node): string | null {
   let stateCall: string | null = null
   const clone = t.cloneNode(node, true)
@@ -472,9 +486,13 @@ function generatedName(record: ModuleRecord, sourceName: string): string {
   return `IrisM${record.moduleIndex}_${sourceName}`
 }
 
-function renameModuleBindings(record: ModuleRecord, dependencies: Map<string, ModuleRecord>): void {
+function renameModuleBindings(
+  record: ModuleRecord,
+  dependencies: Map<string, ModuleRecord>,
+  entryDirectory: string,
+): void {
   try {
-    renameModuleBindingsUnchecked(record, dependencies)
+    renameModuleBindingsUnchecked(record, dependencies, entryDirectory)
   } catch (error) {
     throw withCompileDiagnostic(error, { filePath: record.filePath, source: record.source })
   }
@@ -483,6 +501,7 @@ function renameModuleBindings(record: ModuleRecord, dependencies: Map<string, Mo
 function renameModuleBindingsUnchecked(
   record: ModuleRecord,
   dependencies: Map<string, ModuleRecord>,
+  entryDirectory: string,
 ): void {
   const ownRenames = new Map(record.ownNames.map((name) => [name, generatedName(record, name)]))
   const importRenames = new Map<string, string>()
@@ -550,6 +569,17 @@ function renameModuleBindingsUnchecked(
 
   record.externalStatements = []
   for (const external of record.externalImports) {
+    if (external.resourcePath) {
+      const specifier = rebaseResourceSpecifier(
+        external.statement.source.value,
+        external.resourcePath,
+        entryDirectory,
+      )
+      // 入口moduleの指定子は変わらないため、元の引用符を保つ。
+      if (specifier !== external.statement.source.value) {
+        external.statement.source = t.stringLiteral(specifier)
+      }
+    }
     if (external.statement.specifiers.length === 0) {
       record.externalStatements.push(generate(external.statement, { comments: false }).code)
       continue
@@ -634,7 +664,7 @@ function linkGraph(
   }
   const entry = visit(entryPath, [])
   const dependencies = new Map(order.map((record) => [record.filePath, record]))
-  for (const record of order) renameModuleBindings(record, dependencies)
+  for (const record of order) renameModuleBindings(record, dependencies, path.dirname(entryPath))
   return { entry, order }
 }
 

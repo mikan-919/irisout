@@ -112,6 +112,12 @@ Honoのファイル経路は、各pageをSSRする前に任意のファイル単
 - **WHEN** ViteがHonoの応答のHTML変換またはブラウザー要求で`/irisout-client.js`を解決する
 - **THEN** 既定または設定された経路の仮想モジュールへ解決する
 
+#### Scenario: 入れ子のpageの相対資源importを解決する
+
+- **WHEN** `nested/page.tsx`が`./page.css`をimportし、経路ディレクトリ直下にも`page.css`がある
+- **THEN** Viteの構築と開発サーバーはページの仮想モジュールから`nested/page.css`を読み込み、
+  直下の`page.css`を読み込まない
+
 ### Requirement: JSXによる文書Layout
 
 部品合成後のUIがhtml要素なら文書ページとして扱わなければならない(SHALL)。その直接の子は空白とJSXコメントを除いてhead、bodyの順でなければならず、違反はコンパイル時に拒否しなければならない(SHALL)。document指定がない直接要求では文書型宣言を先頭へ加え、状態JSONとirisout-client.jsのmodule scriptをbody末尾へ挿入しなければならない(SHALL)。利用側にdocument関数を要求してはならない(SHALL NOT)。既存のdocument指定は優先しなければならない(SHALL)。

@@ -256,7 +256,10 @@ triage手続きで捌く — コンパイラの受理条件自体を場当たり
   `listEvents: 'delegated'`を明示した場合だけ、ルートの平坦な一覧の引数なしclickを親で受ける。
   既定の直接イベント配線は維持する。
 - **module境界**(ADR-0024/0030/0037/0038): `compileProject()`は相対`.js`/`.jsx`の静的named/default
-  importだけをAST bindingへ解決する。componentはinline pathへ入り、通常のfunctionと
+  importだけをAST bindingへ解決する。生成moduleの相対指定子は入口moduleのディレクトリーを基準とし、
+  依存moduleの相対資源importは解決済みpathから入口基準へ書き直す。Vite連携は仮想moduleの相対importを
+  `resolveId`の`order: 'pre'`で入口ファイルから解決し、仮想moduleの位置にある同名ファイルを拾わない。
+  componentはinline pathへ入り、通常のfunctionと
   `const`だけが補助宣言としてmodule scopeに残る。直接`const name = signal(initial)`、
   `const name = derived(() => expression)`は、
   参照時だけ専用shared stateとして出力する。外部module、dynamic import、re-export、cycle、
