@@ -40,6 +40,29 @@ describe('Irisout SSR入口', () => {
     expect(button.textContent).toBe('count 2!')
   })
 
+  // ADR-0074: render()前の通常のconstは要求ごとのSSRとhydrateしたinstanceで同じ入力から評価する。
+  it('render()前のconstを入力から要求ごとに評価し、hydrate後の更新に使う', async () => {
+    const compiled = compileSSR(`
+      export function Page({ items }) {
+        const total = items.length;
+        const picked = signal(0);
+        render(<button onClick={() => picked(picked() + 1)}>{picked() + '/' + total}</button>);
+      }
+    `)
+    const server = await loadGenerated(compiled.ssrCode!)
+    const render = server.render as (input: unknown) => { html: string; state: unknown }
+    expect(render({ items: ['a', 'b'] }).html).toContain('>0/2</button>')
+    const { html, state } = render({ items: ['a', 'b', 'c'] })
+    expect(html).toContain('>0/3</button>')
+    const container = createContainer()
+    container.innerHTML = html
+    const client = await loadGenerated(compiled.code)
+    ;(client.hydrateComponent as (container: Element, state: unknown) => void)(container, state)
+    const button = container.querySelector('button')!
+    button.click()
+    expect(button.textContent).toBe('1/3')
+  })
+
   it('要求ごとの入力からHTMLとhydrate stateを分けて生成する', async () => {
     const result = compileSSR(`
       export function Page({ title, count }) {

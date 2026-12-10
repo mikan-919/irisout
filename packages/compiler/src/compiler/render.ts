@@ -227,7 +227,7 @@ function prepareRootDeclaration(
   stmt: NodePath<t.Statement>,
   instanceId: number,
 ): void {
-  const { kind, naturalName, declaratorStart } = parseSignalDeclStatement(stmt)
+  const { kind, naturalName, declaratorStart } = parseSignalDeclStatement(stmt, true)
   ensureRootDeclIdentity(ctx, instanceId, declaratorStart, naturalName, kind)
 }
 
@@ -242,10 +242,13 @@ interface ParsedSignalDecl {
 // emitSignal/emitDerived(ルート・ローカル共通)が要る材料を取り出す純関数。
 // ctx を触らない ― root/local どちらの宣言ゾーンからも共有する
 // (same-file-component-composition: 構造ユニットのローカル宣言も同じ形)。
-function parseSignalDeclStatement(stmt: NodePath<t.Statement>): ParsedSignalDecl {
+function parseSignalDeclStatement(stmt: NodePath<t.Statement>, rootZone = false): ParsedSignalDecl {
+  // ルートの変数ゾーンは通常のconstも受理する(ADR-0074)。構造unitの本体は従来どおり。
   const scopeLimit = Object.assign(
     new Error(
-      'compile: only top-level `signal()`/`derived()` declarations are supported in this milestone (scope limit)',
+      rootZone
+        ? 'compile: before render(), only `const name = value`, `signal()`, and `derived()` declarations are supported (scope limit)'
+        : 'compile: only top-level `signal()`/`derived()` declarations are supported in this milestone (scope limit)',
     ),
     { loc: stmt.node.loc },
   )
@@ -285,13 +288,67 @@ function parseSignalDeclStatement(stmt: NodePath<t.Statement>): ParsedSignalDecl
   }
 }
 
+// ADR-0074: render()より前の通常のconstは、部品instanceの生成時に一度だけ評価する
+// 完成した値(ADR-0008/0011の変数ゾーン)として扱う。signal()/derived()と
+// context以外の`const name = expr`を返し、それ以外の宣言は従来の検査へ渡す。
+function plainConstDeclarator(stmt: NodePath<t.Statement>): NodePath<t.VariableDeclarator> | null {
+  if (!stmt.isVariableDeclaration() || stmt.node.kind !== 'const') return null
+  if (stmt.node.declarations.length !== 1) return null
+  const declarator = stmt.get('declarations')[0]!
+  const init = declarator.node.init
+  if (declarator.node.id.type !== 'Identifier' || !init) return null
+  if (
+    init.type === 'CallExpression' &&
+    init.callee.type === 'Identifier' &&
+    (init.callee.name === 'signal' || init.callee.name === 'derived')
+  ) {
+    return null
+  }
+  return declarator
+}
+
+function processPlainConst(
+  ctx: CompilerState,
+  declarator: NodePath<t.VariableDeclarator>,
+  instanceId: number,
+  out: RenderOutput,
+): void {
+  const initPath = declarator.get('init') as NodePath<t.Expression>
+  // 関数はUIより前の「動き」になる(ADR-0008)。render()後のfunction宣言へ誘導する。
+  if (
+    initPath.isArrowFunctionExpression() ||
+    initPath.isFunctionExpression() ||
+    initPath.isClassExpression()
+  ) {
+    throw Object.assign(
+      new Error(
+        'compile: functions before render() are not supported; declare them with function after render() (scope limit)',
+      ),
+      { loc: declarator.node.loc },
+    )
+  }
+  const { deps, rendered, sourceRendered } = analyzeExpr(ctx, initPath, instanceId)
+  // 生成時の値を固定すると状態の変更に追随しない。状態から計算する値はderivedで宣言する。
+  if (deps.size > 0) {
+    throw Object.assign(
+      new Error(
+        'compile: a const before render() cannot read signal() or derived() state; use derived() for values computed from state (scope limit)',
+      ),
+      { loc: initPath.node.loc },
+    )
+  }
+  const name = (declarator.node.id as t.Identifier).name
+  out.declStatements.push(`const ${name} = ${rendered};`)
+  out.instrumentedDeclStatements.push(`const ${name} = ${sourceRendered};`)
+}
+
 function processDeclarationStatement(
   ctx: CompilerState,
   stmt: NodePath<t.Statement>,
   instanceId: number,
   out: RenderOutput,
 ): void {
-  const { kind, naturalName, declaratorStart, argPath } = parseSignalDeclStatement(stmt)
+  const { kind, naturalName, declaratorStart, argPath } = parseSignalDeclStatement(stmt, true)
   if (kind === 'signal') {
     const { rendered, sourceRendered } = analyzeExpr(ctx, argPath, instanceId)
     emitSignal(ctx, instanceId, declaratorStart, naturalName, rendered, sourceRendered, out)
@@ -1897,10 +1954,15 @@ function compileComponentUnchecked(
   // 依存先として解決できる。これにより、循環参照はビルド時実行のTDZエラー
   // ではなく、依存グラフの検査で報告できる。
   for (const stmt of varZoneStmts) {
-    if (resolveContextProvider(ctx, stmt)) continue
+    if (resolveContextProvider(ctx, stmt) || plainConstDeclarator(stmt)) continue
     prepareRootDeclaration(ctx, stmt, instanceId)
   }
   for (const stmt of varZoneStmts) {
+    const plainConst = plainConstDeclarator(stmt)
+    if (plainConst) {
+      processPlainConst(ctx, plainConst, instanceId, out)
+      continue
+    }
     const contextProvider = resolveContextProvider(ctx, stmt)
     if (contextProvider) {
       const value = analyzeExpr(ctx, contextProvider.valuePath, instanceId)

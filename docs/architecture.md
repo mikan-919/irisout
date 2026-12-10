@@ -40,7 +40,7 @@ inlineComponents()            ── 2. 同一ファイル内<Component/>参照�
 findRootComponent()          ── 3. 誰からも参照されない唯一のトップレベル関数をルートとする
   ▼
 compileComponent()           ── 4. render ツリーを深さ優先で走査(packages/compiler/src/compiler/render.ts)
-  │    ・signal()/derived() 宣言 → declId 発行 + 出力文生成
+  │    ・signal()/derived() 宣言 → declId 発行 + 出力文生成。状態を読まない通常のconstは同じ順序で出力(ADR-0074)
   │    ・JSX 式 → マーカー発行 + 依存(deps)収集(packages/compiler/src/compiler/analyze.ts)
   │    ・AST変換済みの式 → ASTコード生成、未変更の式 → 位置編集
   │    ・`SVG → 名前空間を保った初期HTML、通常属性のsetAttribute更新、静的名前空間属性(ADR-0042)

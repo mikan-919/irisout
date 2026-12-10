@@ -82,7 +82,7 @@ function宣言の本体は、単一の式文、またはJavaScriptのブロッ�
 ### Requirement: ゾーン配置規則の強制
 コンパイラは、コンポーネント本体の文をゾーンごとに検証し、配置違反を
 compile error で拒否しなければならない(SHALL)。`render()` より前に許されるのは
-`signal()`/`derived()` の const 宣言のみ、`render()` より後ろに許されるのは
+`signal()`/`derived()` の const 宣言と、状態を読まない値を単一の識別子へ代入する const 宣言(ADR-0074)のみ、`render()` より後ろに許されるのは
 function宣言と`onMount()`、`effect()`とする。返却記法では返却前にもfunction宣言と
 `onMount()`、`effect()`を許可し、返却後はfunction宣言だけを許可する。違反は黙って通さず `compile: ... (scope limit)` で
 throw する。
@@ -91,6 +91,17 @@ throw する。
 - **WHEN** authored コンポーネントが `render()` より前に function 宣言を置く
 - **THEN** コンパイラは `compile:` で始まり `(scope limit)` を末尾に含む
   エラーを投げる
+
+#### Scenario: 変数ゾーンに通常のconstを置く
+- **WHEN** authored コンポーネントが `render()` より前に `const labels = ['a', 'b']` を宣言し、
+  JSX、ハンドラ、`derived`、`signal`の初期値から参照する
+- **THEN** コンパイラは compile error を出さずに完了し、値をinstanceの生成時に一度だけ評価して
+  ビルド時実行、SSR、生成コードの各参照で使う
+
+#### Scenario: 状態を読むconstと関数のconstを拒否する
+- **WHEN** `render()` より前の通常のconstの初期値が`signal`や`derived`を読む、または関数を代入する
+- **THEN** コンパイラは該当する宣言の位置を示し、`derived`または`render()`後の`function`宣言を案内する
+  `compile: ... (scope limit)` を投げる
 
 #### Scenario: 動きゾーンに const 宣言を置く
 - **WHEN** authored コンポーネントが `render()` より後ろに

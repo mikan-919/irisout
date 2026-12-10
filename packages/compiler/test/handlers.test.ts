@@ -115,8 +115,73 @@ export function App() {
   render(<div><span>{count()}</span><button onClick={inc}>+</button></div>);
 }
 `
-    // 変数ゾーンの const 宣言(signal/derived 以外)は processDeclarationStatement が拒否する。
-    expect(() => compile(source)).toThrow(/scope limit/)
+    // 変数ゾーンの関数値はUIより前の動きとして拒否する(ADR-0008/0074)。
+    expect(() => compile(source)).toThrow(
+      /functions before render\(\) are not supported.*scope limit.*<source>:4:9\]/,
+    )
+  })
+
+  // ADR-0074: render()より前の通常のconstは、部品instanceの生成時に一度だけ評価する値。
+  it('evaluates an ordinary const before render() and uses it in handlers and updates', async () => {
+    const source = `
+export function App() {
+  const labels = ['zero', 'one', 'two'];
+  const fmt = new Intl.NumberFormat('en-US');
+  const count = signal(0);
+  const total = derived(() => count() * 1000);
+  render(<button onClick={() => count((count() + 1) % labels.length)}>{labels[count()]}:{fmt.format(total())}</button>);
+}
+`
+    const { code, initialHtml } = compile(source)
+    expect(initialHtml).toContain('>zero:0</button>')
+    const mod = await loadGenerated(code)
+    const container = createContainer()
+    ;(mod.mountComponent as (c: Element) => void)(container)
+    const button = container.querySelector('button')!
+    dispatchClick(container, button)
+    expect(button.textContent).toBe('one:1,000')
+    dispatchClick(container, button)
+    dispatchClick(container, button)
+    expect(button.textContent).toBe('zero:0')
+  })
+
+  it('keeps an ordinary const per inlined component instance', () => {
+    const source = `
+function Badge({ label }) {
+  const prefix = '#';
+  render(<b>{prefix + label}</b>);
+}
+export function App() {
+  const prefix = '>';
+  render(<main title={prefix}><Badge label="a" /><Badge label="b" /></main>);
+}
+`
+    expect(compile(source).initialHtml).toMatch(
+      /^<main title=">"[^>]*><b[^>]*>#a<\/b><b[^>]*>#b<\/b><\/main>$/,
+    )
+  })
+
+  it.each(['let limit = 3;', 'const { limit } = { limit: 3 };'])(
+    'rejects %s before render() with the declaration rule',
+    (declaration) => {
+      const source = `\nexport function App() {\n  ${declaration}\n  render(<p>{limit}</p>);\n}\n`
+      expect(() => compile(source)).toThrow(
+        /before render\(\), only `const name = value`, `signal\(\)`, and `derived\(\)` declarations are supported \(scope limit\) \[<source>:3:3\]/,
+      )
+    },
+  )
+
+  it('rejects a const before render() that reads state', () => {
+    const source = `
+export function App() {
+  const count = signal(0);
+  const snapshot = count() + 1;
+  render(<p>{snapshot}</p>);
+}
+`
+    expect(() => compile(source)).toThrow(
+      /a const before render\(\) cannot read signal\(\) or derived\(\) state; use derived\(\).*<source>:4:20\]/,
+    )
   })
 
   it('rejects a handler reference that resolves to no function after render()', () => {
