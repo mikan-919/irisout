@@ -13,3 +13,4 @@ session/
 plugins/
 .cursor
 .agents
+.data/*.sqlite
